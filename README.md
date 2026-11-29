@@ -11,7 +11,7 @@ The question is binary: **is the person in this photo me?** Strangers come from 
 
 * **Part 1 – Training:** face detection and alignment, a pretrained face network (FaceNet) as feature extractor,
   a simple classifier on top, an honest session-based split, a threshold chosen for a target false acceptance rate.
-* **Part 2 – Recognition:** check new photos from the command line or in a web app with webcam, with a Grad-CAM heatmap.
+* **Part 2 – Recognition:** check new photos from the command line or in a web app with webcam, with an occlusion heatmap.
 
 Accuracy alone is misleading here: if 95% of test faces are strangers, always answering "not me" scores 95%.
 The project therefore reports two error rates: how often I'm not recognised (FRR) and how often a stranger
@@ -51,7 +51,7 @@ flowchart TD
         K --> L["<b>FaceNet + classifier</b>"]
         V --> L
         L --> M{"score ≥ threshold?"}
-        M -->|"yes"| N["<b>'Me'</b> + score + Grad-CAM heatmap"]
+        M -->|"yes"| N["<b>'Me'</b> + score + occlusion heatmap"]
         M -->|"no"| O["<b>'Not me'</b>"]
     end
 
@@ -93,7 +93,7 @@ python src/predict.py path\to\photos      # command line: every face in every ph
 ```
 
 Every face in the photo is found and checked; green boxes are "me", red boxes "not me", with the score.
-A Grad-CAM heatmap per face shows which regions raised the "me" score. The threshold slider shows the
+An occlusion heatmap per face shows which regions the "me" score depends on. The threshold slider shows the
 trade-off live. The app runs on `127.0.0.1:7870` only (no share link), with Gradio analytics switched off;
 uploads are cached in `faces/.gradio_tmp` (gitignored) and deleted after an hour.
 
@@ -107,7 +107,8 @@ src/embed_lfw.py      step 2: stranger faces from LFW
 src/dataset.py        loading and splits (session / identity)
 src/train.py          step 3: classifiers, threshold, validation
 src/evaluate.py       step 4: final test (FRR, FAR, relatives, confidence intervals)
-src/inference.py      Part 2: FaceVerifier (shared by CLI and app), Grad-CAM
+src/article_figures.py extra figures: split comparison, occlusion vs Grad-CAM by face region
+src/inference.py      Part 2: FaceVerifier (shared by CLI and app), occlusion map
 src/predict.py        Part 2: command line
 src/app.py            Part 2: Gradio web app with webcam
 src/style.py          figures for the article

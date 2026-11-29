@@ -11,6 +11,6 @@ tqdm
 pillow
 pillow-heif
 requests
-grad-cam
 gradio
 markdown
+grad-cam               # only for src/article_figures.py (Grad-CAM vs occlusion comparison)

@@ -3,7 +3,7 @@
     v = FaceVerifier()                 # loads checkpoints/model_centroid.joblib and the face models
     results, ms = v.verify(pil_image)  # one result per detected face
     v.annotate(pil_image, results)     # boxes: green = me, red = not me
-    v.gradcam(results[0])              # heatmap: which face regions raised the "me" score
+    v.occlusion(results[0])            # heatmap: covering which face regions lowers the "me" score
 
 Nothing is written to disk.
 """
@@ -15,13 +15,15 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from PIL import Image, ImageDraw, ImageFont
-from pytorch_grad_cam import GradCAM
-from pytorch_grad_cam.utils.image import show_cam_on_image
+from matplotlib import colormaps
 
 from config import CFG
 from detect_faces import build_models, find_faces
 
 GREEN, RED = (0, 138, 23), (236, 70, 71)
+OCC_PATCH, OCC_STRIDE = 32, 16   # grey square slid over the 160 px crop: 9 x 9 = 81 positions
+OCC_SCALE = 0.15                 # score drop shown as full red (median of the per-face maximum on 30 of my
+                                 # photos); fixed, so colours compare across faces
 
 
 @dataclass
@@ -32,16 +34,6 @@ class FaceResult:
     is_me: bool
     crop: torch.Tensor # uint8 3x160x160
     emb: torch.Tensor
-
-
-class _ScoreTarget:
-    """Grad-CAM target: the classifier score computed from the network's embedding output."""
-
-    def __init__(self, w, b):
-        self.w, self.b = w, b
-
-    def __call__(self, output):
-        return F.normalize(output, dim=-1) @ self.w + self.b
 
 
 class FaceVerifier:
@@ -91,10 +83,27 @@ class FaceVerifier:
             d.text((x, y), text, fill="white", font=font)
         return img
 
-    def gradcam(self, result):
-        """Heatmap over the 160 px face crop. Layer repeat_2 has an 8x8 grid: coarse but readable."""
-        x = ((result.crop.float() - 127.5) / 128.0).unsqueeze(0).to(self.device)
-        with GradCAM(model=self.net, target_layers=[self.net.repeat_2]) as cam:
-            heat = cam(input_tensor=x, targets=[_ScoreTarget(self._w, self.b)])[0]
-        rgb = result.crop.permute(1, 2, 0).numpy().astype(np.float32) / 255.0
-        return Image.fromarray(show_cam_on_image(rgb, heat, use_rgb=True))
+    def occlusion_map(self, result):
+        """Score drop (160x160, in score units) when a grey square covers each region of the face crop.
+        Positive = that region supports the "me" decision. Measured directly, no gradients involved.
+        (Grad-CAM was tried first; on this embedding network it mostly highlighted neck and collar,
+        which an occlusion test contradicted.)"""
+        x0 = ((result.crop.float() - 127.5) / 128.0).to(self.device)   # FaceNet standardisation; 0 = mid grey
+        pos = [(y, x) for y in range(0, 160 - OCC_PATCH + 1, OCC_STRIDE)
+               for x in range(0, 160 - OCC_PATCH + 1, OCC_STRIDE)]
+        batch = x0.unsqueeze(0).repeat(len(pos) + 1, 1, 1, 1)           # [0] stays uncovered
+        for k, (y, x) in enumerate(pos, 1):
+            batch[k, :, y:y + OCC_PATCH, x:x + OCC_PATCH] = 0.0
+        with torch.no_grad():
+            s = (F.normalize(self.net(batch), dim=-1) @ self._w + self.b).cpu().numpy()
+        total, count = np.zeros((160, 160)), np.zeros((160, 160))
+        for k, (y, x) in enumerate(pos, 1):                              # spread each drop over its pixels
+            total[y:y + OCC_PATCH, x:x + OCC_PATCH] += s[0] - s[k]
+            count[y:y + OCC_PATCH, x:x + OCC_PATCH] += 1
+        return total / count
+
+    def occlusion(self, result):
+        """Occlusion map over the face crop, JET colours on a fixed scale: blue = no drop, red >= OCC_SCALE."""
+        heat = colormaps["jet"](np.clip(self.occlusion_map(result) / OCC_SCALE, 0, 1))[..., :3]
+        rgb = result.crop.permute(1, 2, 0).numpy() / 255.0
+        return Image.fromarray((255 * (0.5 * rgb + 0.5 * heat)).astype(np.uint8))

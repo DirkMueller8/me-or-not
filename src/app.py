@@ -16,9 +16,23 @@ os.environ["GRADIO_TEMP_DIR"] = str(CFG.faces_dir / ".gradio_tmp")
 
 import gradio as gr  # noqa: E402
 
-from inference import FaceVerifier  # noqa: E402
+from inference import OCC_SCALE, FaceVerifier  # noqa: E402
 
 PORT = 7870   # fixed, so it never collides with the traffic-sign app from conv-net (Gradio default 7860)
+
+# Colour bar for the occlusion map (matplotlib's JET colour map on the fixed scale OCC_SCALE)
+HEATMAP_LEGEND = f"""
+<div style="max-width:520px;margin:4px 0 0 4px;font-size:0.9em">
+  <div style="height:14px;border-radius:3px;
+       background:linear-gradient(to right,#00007f,#0000ff,#007fff,#00ffff,#7fff7f,#ffff00,#ff7f00,#ff0000,#7f0000)"></div>
+  <div style="display:flex;justify-content:space-between;margin-top:2px">
+    <span>covering this area does not lower the score</span>
+    <span>lowers it by {OCC_SCALE:.2f} or more</span>
+  </div>
+  <div style="margin-top:4px;opacity:0.75">Measured by covering one 32 px square of the face at a time with grey.
+    The scale is the same for every face, so colours can be compared between faces.</div>
+</div>
+"""
 
 
 def build_ui(v: FaceVerifier):
@@ -29,7 +43,7 @@ def build_ui(v: FaceVerifier):
         results, ms = v.verify(img)
         if not results:
             return img, [], f"### No face found\n({ms:.0f} ms)"
-        gallery = [(v.gradcam(r), f"face {i}: {'me' if r.is_me else 'not me'}, score {r.score:.2f}")
+        gallery = [(v.occlusion(r), f"face {i}: {'me' if r.is_me else 'not me'}, score {r.score:.2f}")
                    for i, r in enumerate(results, 1)]
         n_me = sum(r.is_me for r in results)
         head = "### It's you" if n_me == 1 and len(results) == 1 else \
@@ -58,7 +72,9 @@ def build_ui(v: FaceVerifier):
             with gr.Column(scale=3):
                 verdict = gr.Markdown()
                 out = gr.Image(label="Result (green = me, red = not me)", height=420)
-        gallery = gr.Gallery(label="Grad-CAM: which face regions raised the 'me' score", columns=6, height=230)
+        gallery = gr.Gallery(label="Occlusion map: which face regions the 'me' score depends on", columns=4, height=380,
+                             object_fit="contain", preview=False)
+        gr.HTML(HEATMAP_LEGEND)
         btn.click(check, [inp, thr], [out, gallery, verdict])
         inp.change(check, [inp, thr], [out, gallery, verdict])
     return demo
