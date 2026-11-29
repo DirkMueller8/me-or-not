@@ -20,7 +20,8 @@ md = src.read_text(encoding="utf-8")
 title = re.search(r"^# (.+)$", md, re.M).group(1)
 md = re.sub(r"^# .+\n", "", md, count=1, flags=re.M)
 
-# 2. drop the internal draft note and horizontal rules
+# 2. drop the internal notes section, the draft note and horizontal rules
+md = re.sub(r"^## Notes for later.*\Z", "", md, flags=re.M | re.S)
 md = re.sub(r"^\*Draft v\d+\b.*\*\s*$", "", md, flags=re.M)
 md = re.sub(r"^---\s*$", "", md, flags=re.M)
 
@@ -45,7 +46,7 @@ def table(m):
         cells = [c.strip() for c in r]
         parts = [f"{h}: {c}" for h, c in zip(head[1:], cells[1:]) if h]
         lines.append(f"* **{cells[0]}:** " + "; ".join(parts))
-    return "\n" + "\n".join(lines) + "\n"
+    return "\n" + "\n".join(lines) + "\n\n"  # restore the blank line the regex consumed
 
 
 md = re.sub(r"(?:^\|.*\|\s*\n){3,}", table, md, flags=re.M)

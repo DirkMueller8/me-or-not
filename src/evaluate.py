@@ -1,7 +1,7 @@
 """Step 4: final test, used once.
 
 Test sets (none of them was used for training or for choosing the threshold):
-  photos/test/    the author, occasions not in photos/me/   -> FRR (split: adult / childhood photos)
+  photos/test/    the author, occasions not in photos/me/   -> FRR (adult / childhood, see childhood.txt)
   LFW test split  strangers never seen in training or validation -> FAR
   photos/others/  relatives                                  -> accepted count (too few for a rate)
 
@@ -15,7 +15,6 @@ Usage:   python src/evaluate.py
 """
 import csv
 import json
-import re
 import sys
 
 import joblib
@@ -29,7 +28,15 @@ from dataset import load_lfw, load_own, split_lfw
 from train import METHODS, score, threshold_for_far
 
 sys.stdout.reconfigure(line_buffering=True)
-CHILD_UNTIL = 1985   # occasions up to this year count as childhood photos
+# Which test occasions are childhood photos is personal information, so it lives in a local, gitignored
+# file: photos/test/childhood.txt, one occasion (subfolder name or file-name prefix) per line.
+CHILDHOOD_FILE = CFG.test_dir / "childhood.txt"
+
+
+def childhood_occasions():
+    if not CHILDHOOD_FILE.exists():
+        return set()
+    return {ln.strip() for ln in CHILDHOOD_FILE.read_text(encoding="utf-8").splitlines() if ln.strip()}
 
 
 def ci(k, n, level=0.95):
@@ -44,11 +51,6 @@ def rate(k, n):
     return {"k": int(k), "n": int(n), "rate": k / n if n else None, "ci95": [lo, hi]}
 
 
-def year(text):
-    m = re.search(r"(19[5-9]\d|20[0-4]\d)", text)
-    return int(m.group(1)) if m else None
-
-
 def fmt(r):
     return f"{r['k']:4d}/{r['n']:<5d} = {r['rate']:6.2%}  (95% CI {r['ci95'][0]:.2%}–{r['ci95'][1]:.2%})"
 
@@ -56,8 +58,8 @@ def fmt(r):
 def main():
     _, test, others = load_own()
     _, lfw_val, lfw_test = split_lfw(load_lfw())
-    years = np.array([year(g + " " + f) for g, f in zip(test.group, test.file)], dtype=object)
-    child = np.array([y is not None and y <= CHILD_UNTIL for y in years])
+    occ = childhood_occasions()
+    child = np.array([g in occ for g in test.group])
     print(f"test: {len(test)} photos of the author ({child.sum()} childhood), "
           f"{len(lfw_test)} strangers, {len(others)} photos of relatives")
 
@@ -104,7 +106,7 @@ def plot_scores(s_me, child, s_lfw, s_rel, thr):
     rng = np.random.default_rng(0)
     rows = [("strangers (LFW test)", s_lfw, style.TEXT_2, 6, 0.15),
             ("relatives", s_rel, style.SERIES[1], 40, 0.9),
-            ("me, childhood (1975–1983)", s_me[child], style.SERIES[2], 40, 0.9),
+            ("me, childhood", s_me[child], style.SERIES[2], 40, 0.9),
             ("me, adult", s_me[~child], style.SERIES[0], 40, 0.9)]
     fig, ax = plt.subplots(figsize=(8, 3.8))
     for i, (name, s, colour, size, alpha) in enumerate(rows):

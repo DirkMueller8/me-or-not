@@ -94,34 +94,46 @@ def read_choices():
         return {(r["group"], r["identity"], r["file"]): int(r["face"]) for r in csv.DictReader(fh) if r.get("face")}
 
 
-def detect_all(device):
+def build_models(device):
+    """Face detector and face network, with the settings used throughout the project."""
     # a small min_face_size gives a finer image pyramid, which also makes large close-ups reliable;
     # looser stage thresholds than the defaults (0.6, 0.7, 0.7); the final acceptance is still min_detect_prob
     mtcnn = MTCNN(keep_all=True, device=device, min_face_size=15, thresholds=[0.5, 0.6, 0.6])
     net = InceptionResnetV1(pretrained="vggface2").eval().to(device)
+    return mtcnn, net
+
+
+def find_faces(mtcnn, net, img, device):
+    """All faces in a PIL image: box, detection probability, size, 160 px crop and embeddings."""
+    for side in (DETECT_MAX_SIDE, 800, 500):   # retry smaller: very large close-ups are found more easily
+        scale = min(1.0, side / max(img.size))
+        small = img.resize((round(img.width * scale), round(img.height * scale))) if scale < 1 else img
+        boxes, probs = mtcnn.detect(small)
+        if boxes is not None and any(p is not None and p >= CFG.min_detect_prob for p in probs):
+            break
+    faces = []
+    if boxes is not None:
+        for box, p in zip(boxes, probs):
+            if p is None or p < CFG.min_detect_prob:
+                continue
+            box = (box / scale).tolist()
+            crop = extract_face(img, box, image_size=CFG.face_size, margin=CFG.face_margin)  # float 0..255, CxHxW
+            faces.append({"box": [round(v, 1) for v in box], "prob": float(p),
+                          "face_px": round(min(box[2] - box[0], box[3] - box[1])), "crop": crop.byte()})
+    if faces:
+        x = torch.stack([f["crop"].float() for f in faces]).to(device)
+        emb, emb_mirror = embed(net, x)
+        for f, e, m in zip(faces, emb, emb_mirror):
+            f["emb"], f["emb_mirror"] = e, m
+    return faces
+
+
+def detect_all(device):
+    mtcnn, net = build_models(device)
     records = []
     for group, ident, path in photos():
         img = load_rgb(path)
-        for side in (DETECT_MAX_SIDE, 800, 500):   # retry smaller: very large close-ups are found more easily
-            scale = min(1.0, side / max(img.size))
-            small = img.resize((round(img.width * scale), round(img.height * scale))) if scale < 1 else img
-            boxes, probs = mtcnn.detect(small)
-            if boxes is not None and any(p is not None and p >= CFG.min_detect_prob for p in probs):
-                break
-        faces = []
-        if boxes is not None:
-            for box, p in zip(boxes, probs):
-                if p is None or p < CFG.min_detect_prob:
-                    continue
-                box = (box / scale).tolist()
-                crop = extract_face(img, box, image_size=CFG.face_size, margin=CFG.face_margin)  # float 0..255, CxHxW
-                faces.append({"box": [round(v, 1) for v in box], "prob": float(p),
-                              "face_px": round(min(box[2] - box[0], box[3] - box[1])), "crop": crop.byte()})
-        if faces:
-            x = torch.stack([f["crop"].float() for f in faces]).to(device)
-            emb, emb_mirror = embed(net, x)
-            for f, e, m in zip(faces, emb, emb_mirror):
-                f["emb"], f["emb_mirror"] = e, m
+        faces = find_faces(mtcnn, net, img, device)
         records.append({"group": group, "identity": ident, "file": path.name, "role": path.stem[:1],
                         "size": list(img.size), "faces": faces})
         print(f"{group}/{ident}/{path.name}: {len(faces)} face(s)")

@@ -1,0 +1,76 @@
+"""Part 2: local web app. Upload, paste or take a webcam photo; every face is checked: me or not me?
+
+    python src/app.py                    # then open http://127.0.0.1:7860
+    python src/app.py --method logreg
+
+Privacy: the app listens on 127.0.0.1 only (no share link), Gradio analytics are off,
+uploads are cached in faces/.gradio_tmp (gitignored) and deleted after an hour.
+"""
+import argparse
+import os
+
+from config import CFG
+
+os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
+os.environ["GRADIO_TEMP_DIR"] = str(CFG.faces_dir / ".gradio_tmp")
+
+import gradio as gr  # noqa: E402
+
+from inference import FaceVerifier  # noqa: E402
+
+
+def build_ui(v: FaceVerifier):
+    def check(img, threshold):
+        if img is None:
+            return None, [], "Upload a photo or take one with the webcam."
+        v.threshold = threshold
+        results, ms = v.verify(img)
+        if not results:
+            return img, [], f"### No face found\n({ms:.0f} ms)"
+        gallery = [(v.gradcam(r), f"face {i}: {'me' if r.is_me else 'not me'}, score {r.score:.2f}")
+                   for i, r in enumerate(results, 1)]
+        n_me = sum(r.is_me for r in results)
+        head = "### It's you" if n_me == 1 and len(results) == 1 else \
+            "### Not you" if n_me == 0 and len(results) == 1 else \
+            f"### {len(results)} faces, {n_me} recognised as you"
+        lines = [head, ""]
+        for i, r in enumerate(results, 1):
+            note = " · small face, less reliable" if r.face_px < 100 else ""
+            lines.append(f"* **Face {i}:** {'me' if r.is_me else 'not me'}, "
+                         f"score {r.score:.2f} (threshold {threshold:.2f}){note}")
+        lines.append(f"\n{ms:.0f} ms on {v.device.type.upper()}")
+        return v.annotate(img, results), gallery, "\n".join(lines)
+
+    lo, hi = (0.0, 1.0) if v.method == "centroid" else (-5.0, 5.0)
+    with gr.Blocks(title="Me or not me", delete_cache=(3600, 3600)) as demo:
+        gr.Markdown("# Me or not me?\nUpload, paste or take a photo. Every face is found and compared with "
+                    "my average face. Runs locally; nothing leaves this PC.")
+        with gr.Row():
+            with gr.Column(scale=3):
+                inp = gr.Image(type="pil", image_mode="RGB", label="Photo",
+                               sources=("upload", "webcam", "clipboard"), height=420)
+                thr = gr.Slider(lo, hi, value=v.threshold, step=0.01,
+                                label="Threshold (higher = stricter: fewer strangers accepted, more of my photos "
+                                      "rejected)")
+                btn = gr.Button("Check", variant="primary")
+            with gr.Column(scale=3):
+                verdict = gr.Markdown()
+                out = gr.Image(label="Result (green = me, red = not me)", height=420)
+        gallery = gr.Gallery(label="Grad-CAM: which face regions raised the 'me' score", columns=6, height=230)
+        btn.click(check, [inp, thr], [out, gallery, verdict])
+        inp.change(check, [inp, thr], [out, gallery, verdict])
+    return demo
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--method", default="centroid", choices=["centroid", "logreg"])
+    ap.add_argument("--threshold", type=float, default=None)
+    ap.add_argument("--no-browser", action="store_true")
+    args = ap.parse_args()
+    v = FaceVerifier(args.method, threshold=args.threshold)
+    build_ui(v).launch(server_name="127.0.0.1", share=False, inbrowser=not args.no_browser)
+
+
+if __name__ == "__main__":
+    main()
