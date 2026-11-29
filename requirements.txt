@@ -1,0 +1,16 @@
+# Install PyTorch with CUDA first (RTX 4070, Windows):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+# then:
+#   pip install -r requirements.txt
+#   pip install --no-deps facenet-pytorch     (its metadata pins an old torch; the code runs fine on current versions)
+numpy
+pandas
+matplotlib
+scikit-learn
+tqdm
+pillow
+pillow-heif
+requests
+grad-cam
+gradio
+markdown

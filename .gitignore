@@ -1,0 +1,33 @@
+# environment
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+
+# PRIVACY: photos, face crops and face embeddings are biometric data and never leave this PC
+photos/*
+!photos/README.md
+faces/
+checkpoints/
+data/
+runs/
+*.npy
+*.npz
+*.pt
+*.pth
+
+# images are not published (they would show faces)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.webp
+*.heic
+*.heif
+*.tif
+*.tiff
+*.mp4
+*.mov
+
+# the LinkedIn article draft stays local
+article/linkedin_article.*
