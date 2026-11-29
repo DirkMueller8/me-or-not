@@ -77,6 +77,9 @@ def inventory():
     if ok:
         print("  -> collection targets met")
 
+    n_test = len(images_in(CFG.test_dir)) if CFG.test_dir.exists() else 0
+    print(f"\nTest photos of you: {n_test} in {CFG.test_dir} (goal 60-100, only from occasions not in photos/me/)")
+
     others = [d for d in CFG.others_dir.iterdir() if d.is_dir()] if CFG.others_dir.exists() else []
     n_others = sum(len(images_in(d)) for d in others)
     print(f"\nOptional hard negatives: {n_others} photos of {len(others)} people in {CFG.others_dir}")

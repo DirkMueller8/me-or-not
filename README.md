@@ -6,7 +6,7 @@ The question is binary: **is the person in this photo me?** Strangers come from 
 
 | Approach | Photos of me needed | False rejections (FRR) | False acceptances (FAR) |
 |---|---|---|---|
-| A. Pretrained FaceNet embeddings + logistic regression | 80–150 | [TBD] | [TBD] |
+| A. Pretrained FaceNet embeddings + centroid / logistic regression | 80–150 | validation: 4.4% / 4.9% · test [TBD] | 1% (set on validation) · test [TBD] |
 | B. FaceNet fine-tuned | 300+ | [TBD] | [TBD] |
 
 * **Part 1 – Training:** face detection and alignment, a pretrained face network (FaceNet) as feature extractor,
@@ -31,13 +31,13 @@ flowchart TD
     subgraph P1["<b>Part 1: Training and validation</b>"]
         direction TB
         A["<b>Photos of me</b><br/>photos/me/&lt;session&gt;/, 80–150 photos, 10+ sessions"]
-        A2["<b>Strangers</b><br/>LFW download, 6.000 faces · optional hard negatives"]
-        A --> B["<b>MTCNN face detector</b><br/>find the face, align the eyes, crop to 160×160 px"]
+        A2["<b>Strangers</b><br/>LFW download, 13.231 faces of 5.748 people"]
+        A --> B["<b>MTCNN face detector</b><br/>find the face, crop to 160×160 px"]
         A2 --> B
         B --> C["<b>Split</b><br/>me: by session · strangers: by identity"]
         C -->|"training"| D["<b>FaceNet</b> (pretrained on VGGFace2)<br/>each face → 512 numbers (embedding)"]
-        D --> F["<b>Logistic regression</b> on the GPU-computed embeddings"]
-        C -.->|"validation"| T["<b>Choose threshold</b><br/>at most 0.1% of strangers accepted"]
+        D --> F["<b>Centroid or logistic regression</b><br/>on the GPU-computed embeddings"]
+        C -.->|"validation"| T["<b>Choose threshold</b><br/>at most 1% of strangers accepted"]
         F --> T
         T --> G[("<b>checkpoints/</b><br/>classifier + threshold (local only)")]
         G --> H["<b>evaluate.py</b><br/>test set, used once: FRR, FAR, mistakes"]
@@ -77,10 +77,10 @@ the code runs on current versions. The first run downloads the pretrained FaceNe
 | Step | Command | What it does |
 |---|---|---|
 | 0 | `python src/check_setup.py` | GPU, face models, photo count per session |
-| 1 | *planned:* `python src/detect_faces.py` | detect, align and cache all faces; contact sheet to check them |
-| 2 | *planned:* `python src/embed.py` | download LFW, compute FaceNet embeddings |
-| 3 | *planned:* `python src/train.py [--split session\|random]` | classifier, threshold on validation |
-| 4 | *planned:* `python src/evaluate.py` | FRR, FAR, mistakes, leak comparison |
+| 1 | `python src/detect_faces.py` | detect and crop all faces in `photos/`, embed them; contact sheets to check; manual choices in `faces/choices.csv` |
+| 2 | `python src/embed_lfw.py` | download LFW (checksum-verified), embed all stranger faces |
+| 3 | `python src/train.py` | centroid and logistic regression; session vs. leaky splits; threshold for 1% FAR |
+| 4 | *planned:* `python src/evaluate.py` | final test, used once: FRR, FAR, relatives, mistakes |
 
 > **What's in the repository:** the code only. Not included: photos, face crops, embeddings, model files and
 > figures that show faces. Photos of a face are biometric data. `photos/README.md` explains where your own photos go.
@@ -94,9 +94,14 @@ the code runs on current versions. The first run downloads the pretrained FaceNe
 ```
 src/config.py         paths, face-crop settings, split sizes, target FAR
 src/check_setup.py    step 0: environment check and photo inventory
+src/detect_faces.py   step 1: face detection, crops, embeddings, contact sheets
+src/embed_lfw.py      step 2: stranger faces from LFW
+src/dataset.py        loading and splits (session / identity)
+src/train.py          step 3: classifiers, threshold, validation
 src/style.py          figures for the article
 src/to_linkedin.py    converts the local article draft to LinkedIn-ready HTML
 photos/me/<session>/  your photos (local only)
-photos/others/<name>/ optional hard negatives (local only)
+photos/test/<occasion>/ test photos of you, occasions not in photos/me/ (local only)
+photos/others/<name>/ relatives, test only (local only)
 article/figures/      result figures (local only while they show faces)
 ```
