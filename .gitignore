@@ -29,5 +29,5 @@ runs/
 *.mp4
 *.mov
 
-# the LinkedIn article draft stays local
-article/linkedin_article.*
+# the LinkedIn article draft and figures stay local (article/ has its own local-only git repository)
+article/
