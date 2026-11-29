@@ -88,13 +88,13 @@ the code runs on current versions. The first run downloads the pretrained FaceNe
 ## Part 2: recognise new photos
 
 ```powershell
-python src/app.py                         # web app at http://127.0.0.1:7860: upload, paste or webcam
+python src/app.py                         # web app at http://127.0.0.1:7870: upload, paste or webcam
 python src/predict.py path\to\photos      # command line: every face in every photo
 ```
 
 Every face in the photo is found and checked; green boxes are "me", red boxes "not me", with the score.
 A Grad-CAM heatmap per face shows which regions raised the "me" score. The threshold slider shows the
-trade-off live. The app runs on `127.0.0.1` only (no share link), with Gradio analytics switched off;
+trade-off live. The app runs on `127.0.0.1:7870` only (no share link), with Gradio analytics switched off;
 uploads are cached in `faces/.gradio_tmp` (gitignored) and deleted after an hour.
 
 ## Layout

@@ -1,6 +1,6 @@
 """Part 2: local web app. Upload, paste or take a webcam photo; every face is checked: me or not me?
 
-    python src/app.py                    # then open http://127.0.0.1:7860
+    python src/app.py                    # then open http://127.0.0.1:7870
     python src/app.py --method logreg
 
 Privacy: the app listens on 127.0.0.1 only (no share link), Gradio analytics are off,
@@ -17,6 +17,8 @@ os.environ["GRADIO_TEMP_DIR"] = str(CFG.faces_dir / ".gradio_tmp")
 import gradio as gr  # noqa: E402
 
 from inference import FaceVerifier  # noqa: E402
+
+PORT = 7870   # fixed, so it never collides with the traffic-sign app from conv-net (Gradio default 7860)
 
 
 def build_ui(v: FaceVerifier):
@@ -66,10 +68,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", default="centroid", choices=["centroid", "logreg"])
     ap.add_argument("--threshold", type=float, default=None)
+    ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
     v = FaceVerifier(args.method, threshold=args.threshold)
-    build_ui(v).launch(server_name="127.0.0.1", share=False, inbrowser=not args.no_browser)
+    build_ui(v).launch(server_name="127.0.0.1", server_port=args.port, share=False, inbrowser=not args.no_browser)
 
 
 if __name__ == "__main__":
