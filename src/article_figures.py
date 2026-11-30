@@ -57,7 +57,7 @@ def measure():
             continue
         pts = pts[0]
         r = type("R", (), {"crop": crop})          # occlusion_map only needs .crop
-        o = v.occlusion_map(r)
+        o = v.occlusion_map(r, patch=32, stride=16)   # fixed: the setting reported in the article
         x = ((crop.float() - 127.5) / 128.0).unsqueeze(0).to(v.device)
         with GradCAM(model=v.net, target_layers=[v.net.repeat_2]) as gc:   # the layer the app used
             g = gc(input_tensor=x, targets=[_Score(v._w, v.b)])[0]

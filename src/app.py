@@ -15,8 +15,9 @@ os.environ["GRADIO_ANALYTICS_ENABLED"] = "False"
 os.environ["GRADIO_TEMP_DIR"] = str(CFG.faces_dir / ".gradio_tmp")
 
 import gradio as gr  # noqa: E402
+from PIL import Image  # noqa: E402
 
-from inference import OCC_SCALE, FaceVerifier  # noqa: E402
+from inference import OCC_PATCH, OCC_SCALE, FaceVerifier  # noqa: E402
 
 PORT = 7870   # fixed, so it never collides with the traffic-sign app from conv-net (Gradio default 7860)
 
@@ -29,10 +30,21 @@ HEATMAP_LEGEND = f"""
     <span>covering this area does not lower the score</span>
     <span>lowers it by {OCC_SCALE:.2f} or more</span>
   </div>
-  <div style="margin-top:4px;opacity:0.75">Measured by covering one 32 px square of the face at a time with grey.
+  <div style="margin-top:4px;opacity:0.75">Measured by covering one {OCC_PATCH} px square of the face at a time with grey.
     The scale is the same for every face, so colours can be compared between faces.</div>
 </div>
 """
+
+
+ZOOM_OUT = 3   # heatmap shown at 1/3 of the gallery tile, so the 160 px crop is not blown up
+
+
+def zoom_out(img: Image.Image, factor=ZOOM_OUT):
+    """Centre the image on a transparent canvas `factor` times as large: the gallery scales the whole
+    canvas to the tile, so the face itself appears `factor` times smaller."""
+    canvas = Image.new("RGBA", (img.width * factor, img.height * factor), (0, 0, 0, 0))
+    canvas.paste(img.convert("RGBA"), ((canvas.width - img.width) // 2, (canvas.height - img.height) // 2))
+    return canvas
 
 
 def build_ui(v: FaceVerifier):
@@ -43,7 +55,7 @@ def build_ui(v: FaceVerifier):
         results, ms = v.verify(img)
         if not results:
             return img, [], f"### No face found\n({ms:.0f} ms)"
-        gallery = [(v.occlusion(r), f"face {i}: {'me' if r.is_me else 'not me'}, score {r.score:.2f}")
+        gallery = [(zoom_out(v.occlusion(r)), f"face {i}: {'me' if r.is_me else 'not me'}, score {r.score:.2f}")
                    for i, r in enumerate(results, 1)]
         n_me = sum(r.is_me for r in results)
         head = "### It's you" if n_me == 1 and len(results) == 1 else \

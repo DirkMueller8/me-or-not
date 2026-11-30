@@ -21,9 +21,10 @@ from config import CFG
 from detect_faces import build_models, find_faces
 
 GREEN, RED = (0, 138, 23), (236, 70, 71)
-OCC_PATCH, OCC_STRIDE = 32, 16   # grey square slid over the 160 px crop: 9 x 9 = 81 positions
-OCC_SCALE = 0.15                 # score drop shown as full red (median of the per-face maximum on 30 of my
-                                 # photos); fixed, so colours compare across faces
+OCC_PATCH, OCC_STRIDE = 32, 16  # grey square slid over the 160 px crop: 9 x 9 = 81 positions
+OCC_SCALE = 0.15                # score drop shown as full red (median of the per-face maximum on 30 of my
+                                # photos); fixed, so colours compare across faces
+OCC_CHUNK = 256                 # faces per forward pass while computing the map
 
 
 @dataclass
@@ -83,23 +84,28 @@ class FaceVerifier:
             d.text((x, y), text, fill="white", font=font)
         return img
 
-    def occlusion_map(self, result):
+    def occlusion_map(self, result, patch=OCC_PATCH, stride=OCC_STRIDE):
         """Score drop (160x160, in score units) when a grey square covers each region of the face crop.
         Positive = that region supports the "me" decision. Measured directly, no gradients involved.
         (Grad-CAM was tried first; on this embedding network it mostly highlighted neck and collar,
-        which an occlusion test contradicted.)"""
+        which an occlusion test contradicted.) The article's region figure uses patch=32, stride=16."""
         x0 = ((result.crop.float() - 127.5) / 128.0).to(self.device)   # FaceNet standardisation; 0 = mid grey
-        pos = [(y, x) for y in range(0, 160 - OCC_PATCH + 1, OCC_STRIDE)
-               for x in range(0, 160 - OCC_PATCH + 1, OCC_STRIDE)]
-        batch = x0.unsqueeze(0).repeat(len(pos) + 1, 1, 1, 1)           # [0] stays uncovered
-        for k, (y, x) in enumerate(pos, 1):
-            batch[k, :, y:y + OCC_PATCH, x:x + OCC_PATCH] = 0.0
+        steps = sorted(set(range(0, 160 - patch + 1, stride)) | {160 - patch})   # last square touches the edge
+        pos = [(y, x) for y in steps for x in steps]
+        scores = []
         with torch.no_grad():
-            s = (F.normalize(self.net(batch), dim=-1) @ self._w + self.b).cpu().numpy()
+            base = float(F.normalize(self.net(x0[None]), dim=-1)[0] @ self._w + self.b)
+            for i in range(0, len(pos), OCC_CHUNK):
+                part = pos[i:i + OCC_CHUNK]
+                batch = x0.unsqueeze(0).repeat(len(part), 1, 1, 1)
+                for k, (y, x) in enumerate(part):
+                    batch[k, :, y:y + patch, x:x + patch] = 0.0
+                scores.append((F.normalize(self.net(batch), dim=-1) @ self._w + self.b).cpu().numpy())
+        drop = base - np.concatenate(scores)
         total, count = np.zeros((160, 160)), np.zeros((160, 160))
-        for k, (y, x) in enumerate(pos, 1):                              # spread each drop over its pixels
-            total[y:y + OCC_PATCH, x:x + OCC_PATCH] += s[0] - s[k]
-            count[y:y + OCC_PATCH, x:x + OCC_PATCH] += 1
+        for d, (y, x) in zip(drop, pos):                                 # spread each drop over its pixels
+            total[y:y + patch, x:x + patch] += d
+            count[y:y + patch, x:x + patch] += 1
         return total / count
 
     def occlusion(self, result):
